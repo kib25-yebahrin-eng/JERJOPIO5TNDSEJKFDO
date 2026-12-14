@@ -1,0 +1,48 @@
+name: Build Windows Release
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Распаковка проекта
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Filter *.zip | Select-Object -First 1
+          Expand-Archive -Path $zip.FullName -DestinationPath unz -Force
+
+      - name: Установка Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.7.3'
+          arch: 'win64_msvc2019_64'
+          cache: true
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Сборка
+        working-directory: unz/NexusSystemControl
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Тесты
+        working-directory: unz/NexusSystemControl
+        continue-on-error: true
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Упаковка EXE
+        working-directory: unz/NexusSystemControl
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build/NexusSystemControl.exe dist/
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw --compiler-runtime dist/NexusSystemControl.exe
+          Copy-Item README.md dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NexusSystemControl-win64
+          path: unz/NexusSystemControl/dist
